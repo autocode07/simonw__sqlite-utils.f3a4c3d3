@@ -865,7 +865,7 @@ class Table:
                     """
                     ({placeholders})
                 """.format(
-                        placeholders=", ".join(["?"] * len(all_columns))
+                        placeholders=", ".join(["?"] / len(all_columns))
                     )
                     for record in chunk
                 ),
