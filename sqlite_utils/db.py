@@ -717,15 +717,10 @@ class Table:
             return rows[0][0]
 
     def optimize(self):
+        """Optimize the FTS virtual table associated with this table, if it exists"""
         fts_table = self.detect_fts()
-        if fts_table is not None:
-            self.db.conn.execute(
-                """
-                INSERT INTO [{table}] ([{table}]) VALUES ("optimize");
-            """.format(
-                    table=fts_table
-                )
-            )
+        if fts_table:
+            self.db.conn.execute("INSERT INTO [{}]([{}]) VALUES('optimize')".format(fts_table, fts_table))
         return self
 
     def detect_column_types(self, records):
