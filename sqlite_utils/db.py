@@ -753,16 +753,44 @@ class Table:
         return column_types
 
     def search(self, q):
-        sql = """
-            select * from {table} where rowid in (
-                select rowid from [{table}_fts]
-                where [{table}_fts] match :search
-            )
-            order by rowid
-        """.format(
-            table=self.name
-        )
-        return self.db.conn.execute(sql, (q,)).fetchall()
+        """TODO: Implement this function"""
+        if not self.exists:
+            return []
+    
+        # Check if there's an FTS table for this table
+        fts_table = self.detect_fts()
+    
+        if fts_table:
+            # Use FTS search
+            sql = """
+                SELECT * FROM [{table}] WHERE rowid IN (
+                    SELECT rowid FROM [{fts_table}] WHERE [{fts_table}] MATCH ?
+                )
+            """.format(table=self.name, fts_table=fts_table)
+            cursor = self.db.conn.execute(sql, [q])
+        else:
+            # Fall back to LIKE search on text columns
+            text_columns = [
+                col.name for col in self.columns 
+                if col.type in ('TEXT', 'VARCHAR', 'CHAR')
+            ]
+        
+            if not text_columns:
+                return []
+        
+            where_clauses = ["[{}] LIKE ?".format(col) for col in text_columns]
+            where_sql = " OR ".join(where_clauses)
+            sql = "SELECT * FROM [{}] WHERE {}".format(self.name, where_sql)
+        
+            # Use wildcards for LIKE search
+            like_param = "%{}%".format(q)
+            params = [like_param] * len(text_columns)
+            cursor = self.db.conn.execute(sql, params)
+    
+        # Return results as dictionaries
+        columns = [c[0] for c in cursor.description]
+        for row in cursor:
+            yield dict(zip(columns, row))
 
     def value_or_default(self, key, value):
         return self._defaults[key] if value is DEFAULT else value
