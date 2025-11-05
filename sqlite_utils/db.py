@@ -767,31 +767,96 @@ class Table:
     def value_or_default(self, key, value):
         return self._defaults[key] if value is DEFAULT else value
 
-    def insert(
-        self,
-        record,
-        pk=DEFAULT,
-        foreign_keys=DEFAULT,
-        column_order=DEFAULT,
-        not_null=DEFAULT,
-        defaults=DEFAULT,
-        upsert=DEFAULT,
-        hash_id=DEFAULT,
-        alter=DEFAULT,
-        ignore=DEFAULT,
-    ):
-        return self.insert_all(
-            [record],
-            pk=pk,
-            foreign_keys=foreign_keys,
-            column_order=column_order,
-            not_null=not_null,
-            defaults=defaults,
-            upsert=upsert,
-            hash_id=hash_id,
-            alter=alter,
-            ignore=ignore,
+    def insert(self, record, pk=DEFAULT, foreign_keys=DEFAULT, column_order=
+        DEFAULT, not_null=DEFAULT, defaults=DEFAULT, upsert=DEFAULT, hash_id=
+        DEFAULT, alter=DEFAULT, ignore=DEFAULT):
+        """TODO: Implement this function"""
+        pk = self.value_or_default("pk", pk)
+        foreign_keys = self.value_or_default("foreign_keys", foreign_keys)
+        column_order = self.value_or_default("column_order", column_order)
+        not_null = self.value_or_default("not_null", not_null)
+        defaults = self.value_or_default("defaults", defaults)
+        upsert = self.value_or_default("upsert", upsert)
+        hash_id = self.value_or_default("hash_id", hash_id)
+        alter = self.value_or_default("alter", alter)
+        ignore = self.value_or_default("ignore", ignore)
+
+        assert not (hash_id and pk), "Use either pk= or hash_id="
+        assert not (
+            ignore and upsert
+        ), "Use either ignore=True or upsert=True, not both"
+
+        # Create table if it doesn't exist
+        if not self.exists:
+            self.create(
+                self.detect_column_types([record]),
+                pk,
+                foreign_keys,
+                column_order=column_order,
+                not_null=not_null,
+                defaults=defaults,
+                hash_id=hash_id,
+            )
+
+        # Prepare the record for insertion
+        record_to_insert = dict(record)
+        if hash_id:
+            record_to_insert[hash_id] = _hash(record)
+
+        # Get all columns, with hash_id first if present
+        all_columns = list(sorted(record_to_insert.keys()))
+        if hash_id and hash_id in all_columns:
+            all_columns.remove(hash_id)
+            all_columns.insert(0, hash_id)
+
+        # Build SQL
+        or_what = ""
+        if upsert:
+            or_what = "OR REPLACE "
+        elif ignore:
+            or_what = "OR IGNORE "
+
+        sql = """
+            INSERT {or_what}INTO [{table}] ({columns}) VALUES ({placeholders});
+        """.format(
+            or_what=or_what,
+            table=self.name,
+            columns=", ".join("[{}]".format(c) for c in all_columns),
+            placeholders=", ".join(["?"] * len(all_columns))
         )
+
+        # Prepare values
+        values = [
+            jsonify_if_needed(record_to_insert.get(key))
+            for key in all_columns
+        ]
+
+        # Execute the insert
+        with self.db.conn:
+            try:
+                result = self.db.conn.execute(sql, values)
+            except sqlite3.OperationalError as e:
+                if alter and (" has no column " in e.args[0]):
+                    # Attempt to add any missing columns, then try again
+                    self.add_missing_columns([record_to_insert])
+                    result = self.db.conn.execute(sql, values)
+                else:
+                    raise
+        
+            self.last_rowid = result.lastrowid
+            self.last_pk = None
+        
+            # Set last_pk if we have a primary key and the insert succeeded
+            if (hash_id or pk) and self.last_rowid:
+                row = list(self.rows_where("rowid = ?", [self.last_rowid]))[0]
+                if hash_id:
+                    self.last_pk = row[hash_id]
+                elif isinstance(pk, str):
+                    self.last_pk = row[pk]
+                else:
+                    self.last_pk = tuple(row[p] for p in pk)
+
+        return self
 
     def insert_all(
         self,
