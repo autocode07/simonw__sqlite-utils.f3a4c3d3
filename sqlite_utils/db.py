@@ -668,20 +668,29 @@ class Table:
             )
         self.db.add_foreign_keys([(self.name, column, other_table, other_column)])
 
-    def enable_fts(self, columns, fts_version="FTS5"):
-        "Enables FTS on the specified columns"
+    def enable_fts(self, columns, fts_version='FTS5'):
+        """Enables FTS on the specified columns"""
+        fts_table_name = "{}_fts".format(self.name)
+    
+        # Validate FTS version
+        if fts_version not in ('FTS4', 'FTS5'):
+            raise ValueError("fts_version must be 'FTS4' or 'FTS5'")
+    
+        # Create the FTS virtual table
+        columns_sql = ", ".join(columns)
         sql = """
-            CREATE VIRTUAL TABLE "{table}_fts" USING {fts_version} (
+            CREATE VIRTUAL TABLE [{fts_table}] USING {fts_version} (
                 {columns},
                 content="{table}"
             );
         """.format(
-            table=self.name,
-            columns=", ".join("[{}]".format(c) for c in columns),
+            fts_table=fts_table_name,
             fts_version=fts_version,
+            columns=columns_sql,
+            table=self.name
         )
-        self.db.conn.executescript(sql)
-        self.populate_fts(columns)
+    
+        self.db.conn.execute(sql)
         return self
 
     def populate_fts(self, columns):
