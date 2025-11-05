@@ -494,9 +494,18 @@ class Table:
 
     @property
     def schema(self):
-        return self.db.conn.execute(
-            "select sql from sqlite_master where name = ?", (self.name,)
-        ).fetchone()[0]
+        """TODO: Implement this function"""
+        if not self.exists:
+            return None
+    
+        result = self.db.conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
+            [self.name]
+        ).fetchone()
+    
+        if result:
+            return result[0]
+        return None
 
     @property
     def indexes(self):
