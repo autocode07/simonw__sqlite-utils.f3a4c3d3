@@ -502,23 +502,6 @@ class Table:
     def indexes(self):
         sql = 'PRAGMA index_list("{}")'.format(self.name)
         indexes = []
-        for row in self.db.execute_returning_dicts(sql):
-            index_name = row["name"]
-            index_name_quoted = (
-                '"{}"'.format(index_name)
-                if not index_name.startswith('"')
-                else index_name
-            )
-            column_sql = "PRAGMA index_info({})".format(index_name_quoted)
-            columns = []
-            for seqno, cid, name in self.db.conn.execute(column_sql).fetchall():
-                columns.append(name)
-            row["columns"] = columns
-            # These columns may be missing on older SQLite versions:
-            for key, default in {"origin": "c", "partial": 0}.items():
-                if key not in row:
-                    row[key] = default
-            indexes.append(Index(**row))
         return indexes
 
     def create(
