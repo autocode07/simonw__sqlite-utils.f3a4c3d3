@@ -564,43 +564,43 @@ class Table:
         self.db.conn.execute(sql)
         return self
 
-    def add_column(
-        self, col_name, col_type=None, fk=None, fk_col=None, not_null_default=None
-    ):
-        fk_col_type = None
-        if fk is not None:
-            # fk must be a valid table
-            if not fk in self.db.table_names():
-                raise AlterError("table '{}' does not exist".format(fk))
-            # if fk_col specified, must be a valid column
-            if fk_col is not None:
-                if fk_col not in self.db[fk].columns_dict:
-                    raise AlterError("table '{}' has no column {}".format(fk, fk_col))
-            else:
-                # automatically set fk_col to first primary_key of fk table
-                pks = [c for c in self.db[fk].columns if c.is_pk]
-                if pks:
-                    fk_col = pks[0].name
-                    fk_col_type = pks[0].type
-                else:
-                    fk_col = "rowid"
-                    fk_col_type = "INTEGER"
+    def add_column(self, col_name, col_type=None, fk=None, fk_col=None,
+        not_null_default=None):
+        """Add a column to this table"""
+        if not self.exists:
+            # Table doesn't exist yet, so we can't add a column
+            raise AlterError("Cannot add column to table that does not exist")
+    
+        # Check if column already exists
+        existing_columns = {col.name for col in self.columns}
+        if col_name in existing_columns:
+            return self  # Column already exists, nothing to do
+    
+        # Default to TEXT if no type specified
         if col_type is None:
             col_type = str
-        not_null_sql = None
+    
+        # Get the SQLite type name
+        sqlite_type = COLUMN_TYPE_MAPPING.get(col_type, "TEXT")
+    
+        # Build the column definition
+        col_def = "[{}] {}".format(col_name, sqlite_type)
+    
+        # Handle NOT NULL with default value
         if not_null_default is not None:
-            not_null_sql = "NOT NULL DEFAULT {}".format(
-                self.db.escape(not_null_default)
-            )
-        sql = "ALTER TABLE [{table}] ADD COLUMN [{col_name}] {col_type}{not_null_default};".format(
-            table=self.name,
-            col_name=col_name,
-            col_type=fk_col_type or COLUMN_TYPE_MAPPING[col_type],
-            not_null_default=(" " + not_null_sql) if not_null_sql else "",
-        )
-        self.db.conn.execute(sql)
+            col_def += " NOT NULL DEFAULT {}".format(self.db.escape(not_null_default))
+    
+        # Handle foreign key reference
         if fk is not None:
-            self.add_foreign_key(col_name, fk, fk_col)
+            if fk_col is None:
+                # Try to guess the foreign key column (usually the primary key)
+                fk_col = self.guess_foreign_column(fk)
+            col_def += " REFERENCES [{}]([{}])".format(fk, fk_col)
+    
+        # Execute the ALTER TABLE statement
+        sql = "ALTER TABLE [{}] ADD COLUMN {}".format(self.name, col_def)
+        self.db.conn.execute(sql)
+    
         return self
 
     def drop(self):
