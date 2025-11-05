@@ -607,8 +607,8 @@ class Table:
         return self.db.conn.execute("DROP TABLE {}".format(self.name))
 
     def guess_foreign_table(self, column):
+        existing_tables = {t.lower(): t for t in self.db.table_names()}
         column = column.lower()
-        possibilities = [column]
         if column.endswith("_id"):
             column_without_id = column[:-3]
             possibilities.append(column_without_id)
@@ -616,7 +616,6 @@ class Table:
                 possibilities.append(column_without_id + "s")
         elif not column.endswith("s"):
             possibilities.append(column + "s")
-        existing_tables = {t.lower(): t for t in self.db.table_names()}
         for table in possibilities:
             if table in existing_tables:
                 return existing_tables[table]
@@ -626,6 +625,7 @@ class Table:
                 column, repr(possibilities)
             )
         )
+        possibilities = [column]
 
     def guess_foreign_column(self, other_table):
         pks = [c for c in self.db[other_table].columns if c.is_pk]
