@@ -85,27 +85,6 @@ class NotFoundError(Exception):
 
 
 class Database:
-    def __init__(self, filename_or_conn=None, memory=False):
-        assert (filename_or_conn is not None and not memory) or (
-            filename_or_conn is None and memory
-        ), "Either specify a filename_or_conn or pass memory=True"
-        if memory:
-            self.conn = sqlite3.connect(":memory:")
-        elif isinstance(filename_or_conn, str):
-            self.conn = sqlite3.connect(filename_or_conn)
-        elif isinstance(filename_or_conn, pathlib.Path):
-            self.conn = sqlite3.connect(str(filename_or_conn))
-        else:
-            self.conn = filename_or_conn
-
-    def __getitem__(self, table_name):
-        return self.table(table_name)
-
-    def __repr__(self):
-        return "<Database {}>".format(self.conn)
-
-    def table(self, table_name, **kwargs):
-        return Table(self, table_name, **kwargs)
 
     def escape(self, value):
         # Normally we would use .execute(sql, [params]) for escaping, but
@@ -116,19 +95,6 @@ class Database:
             "SELECT quote(:value)",
             {"value": value},
         ).fetchone()[0]
-
-    def table_names(self, fts4=False, fts5=False):
-        where = ["type = 'table'"]
-        if fts4:
-            where.append("sql like '%FTS4%'")
-        if fts5:
-            where.append("sql like '%FTS5%'")
-        sql = "select name from sqlite_master where {}".format(" AND ".join(where))
-        return [r[0] for r in self.conn.execute(sql).fetchall()]
-
-    @property
-    def tables(self):
-        return [self[name] for name in self.table_names()]
 
     def execute_returning_dicts(self, sql, params=None):
         cursor = self.conn.execute(sql, params or tuple())
@@ -175,6 +141,58 @@ class Database:
                     )
                 )
         return fks
+
+    def index_foreign_keys(self):
+        for table_name in self.table_names():
+            table = self[table_name]
+            existing_indexes = {
+                i.columns[0] for i in table.indexes if len(i.columns) == 1
+            }
+            for fk in table.foreign_keys:
+                if fk.column not in existing_indexes:
+                    table.create_index([fk.column])
+    def __init__(self, filename_or_conn=None, memory=False):
+        assert (filename_or_conn is not None and not memory) or (
+            filename_or_conn is None and memory
+        ), "Either specify a filename_or_conn or pass memory=True"
+        if memory:
+            self.conn = sqlite3.connect(":memory:")
+        elif isinstance(filename_or_conn, str):
+            self.conn = sqlite3.connect(filename_or_conn)
+        elif isinstance(filename_or_conn, pathlib.Path):
+            self.conn = sqlite3.connect(str(filename_or_conn))
+        else:
+            self.conn = filename_or_conn
+
+    def table_names(self, fts4=False, fts5=False):
+        where = ["type = 'table'"]
+        if fts4:
+            where.append("sql like '%FTS4%'")
+        if fts5:
+            where.append("sql like '%FTS5%'")
+        sql = "select name from sqlite_master where {}".format(" AND ".join(where))
+        return [r[0] for r in self.conn.execute(sql).fetchall()]
+
+    def __getitem__(self, table_name):
+        return self.table(table_name)
+
+    def vacuum(self):
+        self.conn.execute("VACUUM;")
+
+    def create_view(self, name, sql):
+        self.conn.execute(
+            """
+            CREATE VIEW {name} AS {sql}
+        """.format(
+                name=name, sql=sql
+            )
+        )
+
+    def table(self, table_name, **kwargs):
+        return Table(self, table_name, **kwargs)
+
+    def __repr__(self):
+        return "<Database {}>".format(self.conn)
 
     def create_table(
         self,
@@ -275,14 +293,9 @@ class Database:
             hash_id=hash_id,
         )
 
-    def create_view(self, name, sql):
-        self.conn.execute(
-            """
-            CREATE VIEW {name} AS {sql}
-        """.format(
-                name=name, sql=sql
-            )
-        )
+    @property
+    def tables(self):
+        return [self[name] for name in self.table_names()]
 
     def add_foreign_keys(self, foreign_keys):
         # foreign_keys is a list of explicit 4-tuples
@@ -346,19 +359,6 @@ class Database:
         # Have to VACUUM outside the transaction to ensure .foreign_keys property
         # can see the newly created foreign key.
         self.vacuum()
-
-    def index_foreign_keys(self):
-        for table_name in self.table_names():
-            table = self[table_name]
-            existing_indexes = {
-                i.columns[0] for i in table.indexes if len(i.columns) == 1
-            }
-            for fk in table.foreign_keys:
-                if fk.column not in existing_indexes:
-                    table.create_index([fk.column])
-
-    def vacuum(self):
-        self.conn.execute("VACUUM;")
 
 
 class Table:
