@@ -393,14 +393,6 @@ class Table:
             ignore=ignore,
         )
 
-    def __repr__(self):
-        return "<Table {}{}>".format(
-            self.name,
-            " (does not exist yet)"
-            if not self.exists
-            else " ({})".format(", ".join(c.name for c in self.columns)),
-        )
-
     @property
     def count(self):
         return self.db.conn.execute(
@@ -442,37 +434,6 @@ class Table:
     @property
     def pks(self):
         return [column.name for column in self.columns if column.is_pk]
-
-    def get(self, pk_values):
-        if not isinstance(pk_values, (list, tuple)):
-            pk_values = [pk_values]
-        pks = self.pks
-        pk_names = []
-        if len(pks) == 0:
-            # rowid table
-            pk_names = ["rowid"]
-            last_pk = pk_values[0]
-        elif len(pks) == 1:
-            pk_names = [pks[0]]
-            last_pk = pk_values[0]
-        elif len(pks) > 1:
-            pk_names = pks
-            last_pk = pk_values
-        if len(pk_names) != len(pk_values):
-            raise NotFoundError(
-                "Need {} primary key value{}".format(
-                    len(pk_names), "" if len(pk_names) == 1 else "s"
-                )
-            )
-
-        wheres = ["[{}] = ?".format(pk_name) for pk_name in pk_names]
-        rows = self.rows_where(" and ".join(wheres), pk_values)
-        try:
-            row = list(rows)[0]
-            self.last_pk = last_pk
-            return row
-        except IndexError:
-            raise NotFoundError
 
     @property
     def foreign_keys(self):
@@ -683,38 +644,6 @@ class Table:
         self.db.conn.executescript(sql)
         self.populate_fts(columns)
         return self
-
-    def populate_fts(self, columns):
-        sql = """
-            INSERT INTO "{table}_fts" (rowid, {columns})
-                SELECT rowid, {columns} FROM {table};
-        """.format(
-            table=self.name, columns=", ".join(columns)
-        )
-        self.db.conn.executescript(sql)
-        return self
-
-    def detect_fts(self):
-        "Detect if table has a corresponding FTS virtual table and return it"
-        rows = self.db.conn.execute(
-            """
-            SELECT name FROM sqlite_master
-                WHERE rootpage = 0
-                AND (
-                    sql LIKE '%VIRTUAL TABLE%USING FTS%content="{table}"%'
-                    OR (
-                        tbl_name = "{table}"
-                        AND sql LIKE '%VIRTUAL TABLE%USING FTS%'
-                    )
-                )
-        """.format(
-                table=self.name
-            )
-        ).fetchall()
-        if len(rows) == 0:
-            return None
-        else:
-            return rows[0][0]
 
     def optimize(self):
         fts_table = self.detect_fts()
@@ -948,13 +877,6 @@ class Table:
             alter=alter,
             upsert=True,
         )
-
-    def add_missing_columns(self, records):
-        needed_columns = self.detect_column_types(records)
-        current_columns = self.columns_dict
-        for col_name, col_type in needed_columns.items():
-            if col_name not in current_columns:
-                self.add_column(col_name, col_type)
 
     def lookup(self, column_values):
         # lookups is a dictionary - all columns will be used for a unique index
