@@ -330,19 +330,6 @@ class Database:
             last_paren = old_sql.rindex(")")
             new_sql = old_sql[:last_paren].strip() + extra_sql + old_sql[last_paren:]
             table_sql[table] = new_sql
-
-        # And execute it all within a single transaction
-        with self.conn:
-            cursor = self.conn.cursor()
-            schema_version = cursor.execute("PRAGMA schema_version").fetchone()[0]
-            cursor.execute("PRAGMA writable_schema = 1")
-            for table_name, new_sql in table_sql.items():
-                cursor.execute(
-                    "UPDATE sqlite_master SET sql = ? WHERE name = ?",
-                    (new_sql, table_name),
-                )
-            cursor.execute("PRAGMA schema_version = %d" % (schema_version + 1))
-            cursor.execute("PRAGMA writable_schema = 0")
         # Have to VACUUM outside the transaction to ensure .foreign_keys property
         # can see the newly created foreign key.
         self.vacuum()
